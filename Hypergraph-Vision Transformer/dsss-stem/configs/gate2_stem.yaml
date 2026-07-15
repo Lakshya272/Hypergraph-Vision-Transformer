@@ -1,0 +1,195 @@
+# Gate 2: B+Stem — DSSS Stem Only
+# Exact copy of hgvt_ti_lite.yaml with model targets changed.
+# All hyperparameters IDENTICAL to vanilla for clean comparison.
+
+model:
+  base_learning_rate: 1.0
+  target: hgvt.gate2_module.Gate2Module
+  params:
+    monitor: "val/ce_loss"
+    save_top_k: 1
+    use_ema: False
+    ema_decay: 0.99996
+    log_finegrained: False
+    compile_model: True
+    log_experts: False
+    # === Criteron args ===
+    label_smoothing: 0.1
+    mixup_active: True
+    # === loss weights ===
+    diversity_weight: 1.0 
+    pop_weight: 1.0
+    exp_weight: 1.0
+    # === optimizer parameters ===
+    opt_beta1: 0.9
+    opt_beta2: 0.999
+    opt_weight_decay: 0.05
+    opt_eps: 1.0e-8
+
+    timm_optimizer:
+      opt: adamw
+      lr: 1e-3
+      opt_eps: 1e-8
+      weight_decay: .05
+      opt_betas: [0.9, 0.999]
+      momentum: 0.9
+
+    scheduler_config:
+      sched: cosine
+      epochs: 100
+      warmup_epochs: 8
+      cooldown_epochs: 6
+      warmup_lr: 1e-6
+      min_lr: 1e-5
+      lr_noise: Null
+      lr_noise_pct: 0.67
+      lr_noise_std: 1.0
+      seed: 21
+      lr_cycle_mul: 1
+      lr_cycle_limit: 1
+
+    model_config:
+      target: hgvt.network.hypergraph_gate2.HgVTNetGate2
+      params:
+        # === I/O params ===
+        in_features: 3
+        image_size: 160
+        patch_size: 16
+        num_classes: 100
+        # === Arch params ===
+        num_layers: 12
+        repeat_n: Null
+        hidden_dim: 128 
+        num_heads: 4
+        adj_dim: 64
+        hnode_capacity: 12
+        edge_capacity: 32
+        hedge_capacity: 6
+        # === primary state config ===
+        split_mode: True
+        shared_adjproj: True
+        joint_mlp: True
+        bind_qkv: False
+        use_stem: True
+        use_nodesa: True
+        correct_imgcond: True
+        div_hdim: 1
+        # === regularization helpers ===                
+        dropout: 0.0
+        drop_path: 0.1
+        drop_decay: True
+        skip_last: True
+        weight_init: True
+        virtual_init: False
+        train_pe: False
+        use_virtual_pemb: True
+        use_diversity_loss: True
+        output_ln: True
+        use_xformers: False
+        correct_mod: True
+        pop_level: [20.7, 0.5, 0.5]
+        # == pooling params ===
+        pool_type: 'bothEd'
+        expert_topk: 1
+        expert_ce_weight: 0.1
+        expert_noise_level: 1e-1
+        expert_dropout: 0.1
+        expert_label_smoothing: 0.0
+        expert_use_gate: False
+
+data:
+  target: hgvt.data.prefetch_loader.PrefetchLoaderFromConfig
+  params:
+    use_async: False
+    batch_size: 512
+    async_config:
+        train:
+            fp16: True
+            re_mode: 'pixel'
+            re_prob: 0.25
+            re_count: 1
+            re_num_splits: 0
+            label_smoothing: 0.1
+            mixup: 0.8
+            cutmix: 1.0
+            cutmix_minmax: Null
+            mixup_prob: 0.8
+            mixup_switch_prob: 0.5
+            mixup_mode: 'batch'
+            mixup_off_epoch: 0
+            num_classes: 100
+        val:
+            fp16: True
+        test:
+            fp16: True
+            
+    factory_config:
+        target: hgvt.data.imnet_timm_v2.WebDataModuleFromConfig
+        params:
+            tar_base: "/vault/imagenet_100/shards/"
+            num_workers: 12
+            multinode: False
+            pin_memory: True
+            generate_cls: False
+            train:
+              shards: 'train/{00000..00051}.tar'
+              shuffle: 2000
+              image_key: png
+              label_key: cls
+              repeat: 1
+              repeat_aug: 2
+              cls_dict_path: '/vault/imagenet_100/class_dict.json'
+              transforms:
+                  img_size: 160
+                  color_jitter: 0.4
+                  scale: [0.08, 1.0]
+                  ratio: [0.75, 1.33]
+                  hflip: 0.5
+                  vflip: 0.0
+                  num_aug_splits: 0
+                  auto_augment: 'rand-m9-mstd0.5-inc1'
+                  interpolation: 'random'
+                  use_prefetcher: True
+                  crop_pct: Null
+        
+            validation:
+              shards: 'val/{00000..00001}.tar'
+              shuffle: 0
+              num_workers: 2
+              image_key: png
+              label_key: cls
+              cls_dict_path: '/vault/imagenet_100/class_dict.json'
+              repeats: 1
+              transforms:
+                  img_size: 160
+                  no_aug: True
+                  use_prefetcher: True
+        
+            test:
+              shards: 'val/{00000..00001}.tar'
+              shuffle: 0
+              num_workers: 2
+              image_key: png
+              label_key: cls
+              cls_dict_path: '/vault/imagenet_100/class_dict.json'
+              repeats: 1
+              transforms: 
+                  img_size: 160
+                  no_aug: True
+                  use_prefetcher: True
+
+lightning:
+  modelcheckpoint:
+    params:
+      every_n_train_steps: 2440
+
+  trainer:
+    accelerator: gpu
+    strategy: auto
+    num_sanity_val_steps: 0
+    val_check_interval: 1.0
+    check_val_every_n_epoch: 2
+    benchmark: True
+    max_steps: 48800
+    accumulate_grad_batches: 1
+    gradient_clip_val: 1.0
